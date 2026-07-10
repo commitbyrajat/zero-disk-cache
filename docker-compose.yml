@@ -1,0 +1,66 @@
+services:
+  minio:
+    image: minio/minio:latest
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio_data:/data
+
+  minio-init:
+    image: minio/mc:latest
+    depends_on:
+      - minio
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        until mc alias set local http://minio:9000 minioadmin minioadmin; do
+          sleep 1
+        done
+        mc mb --ignore-existing local/slatedb
+
+  slatedb-cache-example:
+    image: maven:3.9.11-eclipse-temurin-25
+    depends_on:
+      minio-init:
+        condition: service_completed_successfully
+    working_dir: /workspace
+    environment:
+      AWS_ACCESS_KEY_ID: minioadmin
+      AWS_SECRET_ACCESS_KEY: minioadmin
+      AWS_DEFAULT_REGION: us-east-1
+      AWS_REGION: us-east-1
+      AWS_ENDPOINT_URL: http://minio:9000
+      AWS_ENDPOINT_URL_S3: http://minio:9000
+      AWS_VIRTUAL_HOSTED_STYLE_REQUEST: "false"
+      AWS_ALLOW_HTTP: "true"
+      ALLOW_HTTP: "true"
+      aws_access_key_id: minioadmin
+      aws_secret_access_key: minioadmin
+      aws_default_region: us-east-1
+      aws_region: us-east-1
+      aws_endpoint_url: http://minio:9000
+      aws_endpoint_url_s3: http://minio:9000
+      aws_virtual_hosted_style_request: "false"
+      allow_http: "true"
+      JAVA_TOOL_OPTIONS: --enable-native-access=ALL-UNNAMED
+      SLATEDB_OBJECT_STORE_URL: s3://slatedb
+      SLATEDB_DB_PATH: transaction-cache-example
+      SLATEDB_OPERATION_TIMEOUT: 30s
+      SLATEDB_CACHE_ZONE: UTC
+      TRANSACTIONS_SCHEDULER_ENABLED: "true"
+      TRANSACTIONS_SCHEDULER_INITIAL_DELAY_MS: "0"
+      TRANSACTIONS_SCHEDULER_FIXED_RATE_MS: "60000"
+    command: mvn -q -DskipTests spring-boot:run
+    volumes:
+      - .:/workspace
+      - maven_cache:/root/.m2
+
+volumes:
+  minio_data:
+  maven_cache:
